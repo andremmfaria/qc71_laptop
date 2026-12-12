@@ -126,6 +126,12 @@ static int __init check_features_ec(void)
 		pr_warn("failed to query support_1 byte: %d\n", err);
 	}
 
+	err = ec_read_byte(BIOS_CTRL_2_ADDR);
+	if (err >= 0)
+		qc71_features.perf_mode = !!(err & BIOS_CTRL_2_FAN_V3);
+	else
+		pr_warn("failed to query BIOS control 2 byte: %d\n", err);
+
 	return err;
 }
 

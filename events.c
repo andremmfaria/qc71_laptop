@@ -11,6 +11,7 @@
 #include <linux/version.h>
 
 #include "events.h"
+#include "fan.h"
 #include "misc.h"
 #include "pdev.h"
 #include "wmi.h"
@@ -232,6 +233,8 @@ static void process_event_72(const union acpi_object *obj)
 	/* fan boost state changed */
 	case 167:
 		pr_info("fan boost state changed\n");
+		qc71_fan_boost_changed();
+		sysfs_notify(&qc71_platform_dev->dev.kobj, NULL, "fan_boost");
 		break;
 
 	/* charger unplugged/plugged in */

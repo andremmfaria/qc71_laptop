@@ -23,6 +23,7 @@
 #include <linux/wmi.h>
 
 #include "ec.h"
+#include "fan.h"
 #include "features.h"
 #include "wmi.h"
 
@@ -107,7 +108,11 @@ static int __init qc71_laptop_module_init(void)
 	if (qc71_features.fn_lock)           pr_cont(" fn-lock");
 	if (qc71_features.batt_charge_limit) pr_cont(" charge-limit");
 	if (qc71_features.fan_extras)        pr_cont(" fan-extras");
+	if (qc71_features.perf_mode)         pr_cont(" perf-mode");
 	pr_cont("\n");
+
+	if (qc71_features.perf_mode)
+		qc71_fan_init_auto_ctrl();
 
 	for (i = 0; i < ARRAY_SIZE(qc71_submodules); i++) {
 		struct qc71_submodule *sm = &qc71_submodules[i];

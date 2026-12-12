@@ -5,10 +5,12 @@
 #include <linux/device.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
+#include <linux/moduleparam.h>
 #include <linux/platform_device.h>
 
 #include "util.h"
 #include "ec.h"
+#include "fan.h"
 #include "features.h"
 #include "misc.h"
 #include "pdev.h"
@@ -218,12 +220,108 @@ static ssize_t super_key_lock_store(struct device *dev, struct device_attribute 
 
 /* ========================================================================== */
 
+static bool ecwrite;
+module_param(ecwrite, bool, 0444);
+MODULE_PARM_DESC(ecwrite, "expose raw EC access as the ec_read and ec_write sysfs files, for testing (default=false)");
+
+/* "<addr> <value>" in hex, for example "0751 a0" */
+static ssize_t ec_write_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	unsigned int addr, value;
+	int err;
+
+	if (sscanf(buf, "%x %x", &addr, &value) != 2 || addr > U16_MAX || value > U8_MAX)
+		return -EINVAL;
+
+	err = ec_write_byte(addr, value);
+	pr_info("ec_write %#06x = %#04x: %d\n", addr, value, err);
+
+	return err < 0 ? err : count;
+}
+
+static ssize_t performance_mode_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%s\n",
+		       qc71_fan_get_auto_ctrl() == QC71_FAN_AUTO_GAMING ? "gaming" : "office");
+}
+
+static ssize_t performance_mode_store(struct device *dev, struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	int err;
+
+	if (sysfs_streq(buf, "office"))
+		err = qc71_fan_set_auto_ctrl(QC71_FAN_AUTO_OFFICE);
+	else if (sysfs_streq(buf, "gaming"))
+		err = qc71_fan_set_auto_ctrl(QC71_FAN_AUTO_GAMING);
+	else
+		return -EINVAL;
+
+	return err < 0 ? err : count;
+}
+
+static ssize_t fan_boost_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	int status = qc71_fan_get_boost();
+
+	if (status < 0)
+		return status;
+
+	return sprintf(buf, "%d\n", status);
+}
+
+static ssize_t fan_boost_store(struct device *dev, struct device_attribute *attr,
+			       const char *buf, size_t count)
+{
+	bool value;
+	int err;
+
+	if (kstrtobool(buf, &value))
+		return -EINVAL;
+
+	err = qc71_fan_set_boost(value);
+
+	return err < 0 ? err : count;
+}
+
+/* "<addr>" in hex selects the address that a read of ec_read returns */
+static unsigned int ec_read_addr;
+
+static ssize_t ec_read_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	int value = ec_read_byte(ec_read_addr);
+
+	if (value < 0)
+		return value;
+
+	return sprintf(buf, "%04x %02x\n", ec_read_addr, value);
+}
+
+static ssize_t ec_read_store(struct device *dev, struct device_attribute *attr,
+			     const char *buf, size_t count)
+{
+	unsigned int addr;
+
+	if (sscanf(buf, "%x", &addr) != 1 || addr > U16_MAX)
+		return -EINVAL;
+
+	ec_read_addr = addr;
+	return count;
+}
+
+/* ========================================================================== */
+
 static DEVICE_ATTR_RW(fn_lock);
 static DEVICE_ATTR_RW(fn_lock_switch);
 static DEVICE_ATTR_RW(fan_always_on);
 static DEVICE_ATTR_RW(fan_reduced_duty_cycle);
 static DEVICE_ATTR_RW(manual_control);
 static DEVICE_ATTR_RW(super_key_lock);
+static DEVICE_ATTR_RW(performance_mode);
+static DEVICE_ATTR_RW(fan_boost);
+static DEVICE_ATTR_WO(ec_write);
+static DEVICE_ATTR_RW(ec_read);
 
 static struct attribute *qc71_laptop_attrs[] = {
 	&dev_attr_fn_lock.attr,
@@ -232,6 +330,10 @@ static struct attribute *qc71_laptop_attrs[] = {
 	&dev_attr_fan_reduced_duty_cycle.attr,
 	&dev_attr_manual_control.attr,
 	&dev_attr_super_key_lock.attr,
+	&dev_attr_performance_mode.attr,
+	&dev_attr_fan_boost.attr,
+	&dev_attr_ec_write.attr,
+	&dev_attr_ec_read.attr,
 	NULL
 };
 
@@ -249,6 +351,12 @@ static umode_t qc71_laptop_attr_is_visible(struct kobject *kobj, struct attribut
 		ok = true;
 	else if (attr == &dev_attr_super_key_lock.attr)
 		ok = qc71_features.super_key_lock;
+	else if (attr == &dev_attr_performance_mode.attr)
+		ok = qc71_features.perf_mode;
+	else if (attr == &dev_attr_fan_boost.attr)
+		ok = qc71_features.fan_boost;
+	else if (attr == &dev_attr_ec_write.attr || attr == &dev_attr_ec_read.attr)
+		ok = ecwrite;
 
 	return ok ? attr->mode : 0;
 }

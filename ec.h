@@ -216,6 +216,10 @@
 #define POWER_STATUS_ADDR ADDR(0x04, 0x5E)
 #define POWER_SOURCE_ADDR ADDR(0x04, 0x90)
 
+/* the EC's default power limits in office mode, in watts */
+#define OFFICE_PL1_DEFAULT_ADDR ADDR(0x07, 0x34)
+#define OFFICE_PL2_DEFAULT_ADDR ADDR(0x07, 0x35)
+
 #define PL1_ADDR ADDR(0x07, 0x83)
 #define PL2_ADDR ADDR(0x07, 0x84)
 #define PL4_ADDR ADDR(0x07, 0x85)
