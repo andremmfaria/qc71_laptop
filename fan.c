@@ -264,8 +264,25 @@ out:
 
 /* ========================================================================== */
 
+/*
+ * The selected value for automatic fan control. While the fans are automatic it is taken from the
+ * EC, because the performance key beside the power button toggles office mode (bit 7) in the EC
+ * itself, without any event: 0xA0 and 0x20 alternate on the A62.
+ */
 uint8_t qc71_fan_get_auto_ctrl(void)
 {
+	int mode, status;
+
+	if (mutex_lock_interruptible(&fan_lock))
+		return READ_ONCE(qc71_fan_auto_ctrl);
+
+	mode = qc71_fan_get_mode_unlocked();
+	status = mode == 2 ? qc71_fan_get_status() : -1;
+	if (status >= 0 && !(status & FAN_CTRL_FAN_BOOST))
+		WRITE_ONCE(qc71_fan_auto_ctrl,
+			   (status & 0x80) ? QC71_FAN_AUTO_OFFICE : QC71_FAN_AUTO_GAMING);
+
+	mutex_unlock(&fan_lock);
 	return READ_ONCE(qc71_fan_auto_ctrl);
 }
 
@@ -291,7 +308,7 @@ int qc71_fan_set_auto_ctrl(uint8_t value)
 	return err;
 }
 
-/* Fan boost is the EC's own full speed state, toggled by the fan boost key or by fan_boost. */
+/* Fan boost is the EC's own full speed state (0x751 bit 6), set through fan_boost. */
 int qc71_fan_get_boost(void)
 {
 	int ctrl = ec_read_byte(CTRL_1_ADDR), status;
@@ -341,7 +358,7 @@ void qc71_fan_boost_changed(void)
 	ctrl = ec_read_byte(CTRL_1_ADDR);
 	status = qc71_fan_get_status();
 	if (ctrl >= 0 && status >= 0 && !(ctrl & CTRL_1_MANUAL_MODE) &&
-	    !(status & FAN_CTRL_FAN_BOOST) && status != qc71_fan_auto_ctrl) {
+	    !(status & FAN_CTRL_FAN_BOOST) && (status & 0x80) != (qc71_fan_auto_ctrl & 0x80)) {
 		int err = ec_write_byte(FAN_CTRL_ADDR, qc71_fan_auto_ctrl);
 
 		pr_info("fan boost off, restoring %#04x over %#04x: %d\n",
