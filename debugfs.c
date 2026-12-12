@@ -98,6 +98,10 @@ static bool debugregs;
 module_param(debugregs, bool, 0444);
 MODULE_PARM_DESC(debugregs, "expose various EC registers in debugfs (default=false)");
 
+static bool ecdump;
+module_param(ecdump, bool, 0444);
+MODULE_PARM_DESC(ecdump, "expose the EC address space read only in debugfs as ec_ro (default=false)");
+
 static struct dentry *qc71_debugfs_dir,
 		     *qc71_debugfs_regs_dir;
 
@@ -201,6 +205,18 @@ static const struct file_operations qc71_debugfs_ec_fops = {
 	.llseek = default_llseek,
 };
 
+/*
+ * Read only view of the EC address space. Under kernel lockdown, debugfs refuses files that are
+ * writable or have ioctl or mmap, so the read write "ec" file above cannot be opened; a 0444 file
+ * with only read and llseek can.
+ */
+static const struct file_operations qc71_debugfs_ec_ro_fops = {
+	.owner = THIS_MODULE,
+	.open = simple_open,
+	.read = qc71_debugfs_ec_read,
+	.llseek = default_llseek,
+};
+
 /* ========================================================================== */
 
 int __init qc71_debugfs_setup(void)
@@ -209,7 +225,7 @@ int __init qc71_debugfs_setup(void)
 	int err = 0;
 	size_t i;
 
-	if (!debugregs)
+	if (!debugregs && !ecdump)
 		return -ENODEV;
 
 	qc71_debugfs_dir = debugfs_create_dir(DEBUGFS_DIR_NAME, NULL);
@@ -217,6 +233,13 @@ int __init qc71_debugfs_setup(void)
 		err = PTR_ERR(qc71_debugfs_dir);
 		goto out_error;
 	}
+
+	if (ecdump)
+		debugfs_create_file_size("ec_ro", 0444, qc71_debugfs_dir, NULL,
+					 &qc71_debugfs_ec_ro_fops, U16_MAX);
+
+	if (!debugregs)
+		return 0;
 
 	qc71_debugfs_regs_dir = debugfs_create_dir("regs", qc71_debugfs_dir);
 	if (IS_ERR(qc71_debugfs_regs_dir)) {
